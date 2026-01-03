@@ -1,4 +1,4 @@
-import pool from "../config/db.js";
+import { User, Teacher, Student, Course } from "../models/index.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 
@@ -11,12 +11,9 @@ export const register = async (req, res) => {
             return res.status(400).json({ message: "Email and password required" });
         }
 
-        const userExists = await pool.query(
-            "SELECT id FROM users WHERE email = $1",
-            [email]
-        );
+        const userExists = await User.findOne({ where: { email } });
 
-        if (userExists.rows.length > 0) {
+        if (userExists) {
             return res.status(400).json({ message: "User already exists" });
         }
 
@@ -25,27 +22,31 @@ export const register = async (req, res) => {
 
         const hashedPassword = await bcrypt.hash(password, 10);
 
-        const newUser = await pool.query(
-            `INSERT INTO users (email, password, role)
-       VALUES ($1, $2, $3)
-       RETURNING id, email, role`,
-            [email, hashedPassword, userRole]
-        );
-
-        const newUserId = newUser.rows[0].id;
+        const newUser = await User.create({
+            email,
+            password: hashedPassword,
+            role: userRole,
+        });
 
         // Auto-create profile based on role
         if (userRole === 'student') {
-            await pool.query("INSERT INTO students (user_id, name) VALUES ($1, $2)", [newUserId, email]);
+            await Student.create({ user_id: newUser.id, name: email });
         } else if (userRole === 'teacher') {
-            const tRes = await pool.query("INSERT INTO teachers (user_id, name) VALUES ($1, $2) RETURNING id", [newUserId, email]);
+            const newTeacher = await Teacher.create({ user_id: newUser.id, name: email });
             // Auto-assign orphans
-            await pool.query("UPDATE courses SET teacher_id = $1 WHERE teacher_id IS NULL", [tRes.rows[0].id]);
+            await Course.update(
+                { teacher_id: newTeacher.id },
+                { where: { teacher_id: null } }
+            );
         }
 
         res.status(201).json({
             message: "User registered successfully",
-            user: newUser.rows[0],
+            user: {
+                id: newUser.id,
+                email: newUser.email,
+                role: newUser.role,
+            },
         });
     } catch (err) {
         console.error(err);
@@ -58,16 +59,11 @@ export const login = async (req, res) => {
     try {
         const { email, password } = req.body;
 
-        const result = await pool.query(
-            "SELECT * FROM users WHERE email = $1",
-            [email]
-        );
+        const user = await User.findOne({ where: { email } });
 
-        if (result.rows.length === 0) {
+        if (!user) {
             return res.status(400).json({ message: "Invalid credentials" });
         }
-
-        const user = result.rows[0];
 
         const isMatch = await bcrypt.compare(password, user.password);
         if (!isMatch) {
@@ -77,11 +73,11 @@ export const login = async (req, res) => {
         // Fetch role specific ID
         let profileId = null;
         if (user.role === 'teacher') {
-            const tRes = await pool.query("SELECT id FROM teachers WHERE user_id = $1", [user.id]);
-            if (tRes.rows.length > 0) profileId = tRes.rows[0].id;
+            const teacher = await Teacher.findOne({ where: { user_id: user.id } });
+            if (teacher) profileId = teacher.id;
         } else if (user.role === 'student') {
-            const sRes = await pool.query("SELECT id FROM students WHERE user_id = $1", [user.id]);
-            if (sRes.rows.length > 0) profileId = sRes.rows[0].id;
+            const student = await Student.findOne({ where: { user_id: user.id } });
+            if (student) profileId = student.id;
         }
 
         const token = jwt.sign(

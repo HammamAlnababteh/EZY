@@ -2,10 +2,11 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 
-
+// Import Sequelize and models (initializes associations)
+import sequelize, { testSequelizeConnection } from "./src/config/sequelize.js";
+import "./src/models/index.js";
 
 // Import routes
-import pool from "./src/config/db.js";
 import authRoutes from "./src/routes/auth.routes.js";
 import adminRoutes from "./src/routes/admin.routes.js";
 import teacherRoutes from "./src/routes/teacher.routes.js";
@@ -73,12 +74,8 @@ app.use("/api/courses", courseRoutes);
 
 
 
-
-
-// Test DB connection on server start
-pool.connect()
-    .then(() => console.log("✅ Database connected"))
-    .catch((err) => console.error("❌ Database connection failed:", err.message));
+// Test Sequelize connection on server start
+testSequelizeConnection();
 
 
 

@@ -1,5 +1,5 @@
 import express from "express";
-import { verifyToken, authorizeRoles } from "../middlewares/authMiddleware.js";
+import { verifyToken, authorizeRoles } from "../middlewares/auth.middleware.js";
 import {
     getPlans,
     subscribe,
